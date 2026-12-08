@@ -406,6 +406,7 @@ class FeeRule(BaseModel):
             "per_transaction",
             "per_attempt",
             "per_dispute",
+            "per_resolution",
             "per_payout",
             "per_refund",
             "per_api_call",

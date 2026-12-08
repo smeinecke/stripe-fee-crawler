@@ -356,6 +356,8 @@ _UNIT_KEYWORD_TABLE: tuple[tuple[Any, str], ...] = (
     ("per invoice", "per_invoice"),
     ("per payout", "per_payout"),
     ("per refund", "per_refund"),
+    ("per resolution", "per_resolution"),
+    (re.compile(r"\bper\s+[a-z]+\s+resolution\b"), "per_resolution"),
     ("per verification", "per_verification"),
     ("per active user", "per_active_user"),
     ("per user", "per_active_user"),

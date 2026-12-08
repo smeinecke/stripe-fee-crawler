@@ -106,6 +106,9 @@ def _entry_id_for(section: Section, phrase: str, index: int) -> str:
 
 def _fee_phrase_in_section(phrase: str) -> bool:
     """Return True if a phrase contains a fee-like pattern."""
+    parsed = parse_fee_value(phrase)
+    if parsed["exactness"] in {"included", "free", "custom"}:
+        return True
     if not re.search(r"[0-9]", phrase):
         return False
     return bool(

@@ -53,6 +53,55 @@ def test_extract_pricing_entries_lpm(de_lpm_html: str) -> None:
     assert "klarna" in methods
 
 
+def test_extract_sections_modern_local_payment_methods(modern_lpm_html: str) -> None:
+    sections = extract_sections(
+        modern_lpm_html,
+        "https://stripe.com/pricing/local-payment-methods",
+        page_kind="local-payment-methods",
+    )
+    headings = [s.heading for s in sections if s.heading]
+    assert "Card payments 2.9% + $0.30 per successful transaction for domestic cards" in headings
+    assert "Card payments + 0.5% for manually entered cards" in headings
+    assert "Link Cards 2.9% + $0.30 per successful transaction" in headings
+    assert "Link Cards + 1.5% for international transactions" in headings
+    assert "Link Stablecoins Promotional rate through January 1, 2027; + 0.2% thereafter" in headings
+    assert sections[0].section_path[0] == "Cards"
+    assert any(s.section_path[0] == "Wallets" for s in sections)
+
+
+def test_extract_pricing_entries_modern_lpm(modern_lpm_html: str) -> None:
+    entries, _ = extract_pricing_entries(
+        modern_lpm_html,
+        "https://stripe.com/pricing/local-payment-methods",
+        page_kind="local-payment-methods",
+    )
+    assert len(entries) == 6
+    methods = {e.payment_method for e in entries if e.payment_method}
+    assert "card" in methods
+    assert "link" in methods
+    assert any(e.source_text == "Card payments + 0.5% for manually entered cards" for e in entries)
+
+
+def test_extract_pricing_entries_modern_pricing_cards(modern_pricing_html: str) -> None:
+    entries, sections = extract_pricing_entries(
+        modern_pricing_html,
+        "https://stripe.com/pricing",
+        page_kind="pricing",
+    )
+    assert len(sections) == 8
+    assert len(entries) == 5
+    assert any(s.heading == "Payment methods" and s.level == 2 for s in sections)
+    assert any(
+        e.product == "Payment methods" and e.source_text == "Bank based payment methods 0.8% for ACH Direct Debit"
+        for e in entries
+    )
+    assert any(e.source_text == "Bank based payment methods $5.00 cap" for e in entries)
+    assert any(
+        e.product == "Terminal" and e.source_text == "Devices Starting at $59.00 for Stripe Reader M2" for e in entries
+    )
+    assert any(e.product == "Checkout" and e.source_text == "Included with Payments" for e in entries)
+
+
 def test_extract_pricing_entries_from_fixture(from_pricing_html: str) -> None:
     entries, _ = extract_pricing_entries(from_pricing_html, "https://stripe.com/pricing", page_kind="pricing")
     assert entries

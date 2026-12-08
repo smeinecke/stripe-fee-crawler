@@ -7,6 +7,7 @@ import json
 import logging
 from pathlib import Path
 from typing import Any
+from urllib.parse import urldefrag, urlparse
 
 from ._git import _crawler_revision
 from .classify import derive_market_fees
@@ -53,6 +54,17 @@ def _load_fixture(path: str | None) -> str | None:
             return fh.read()
     except Exception:
         return None
+
+
+def _payments_pricing_detail_url(sections: list[Any]) -> str | None:
+    """Return the linked card/payments pricing-detail page, if present."""
+    for section in sections:
+        for link in section.links:
+            url, _fragment = urldefrag(link.uri)
+            path = urlparse(url).path.rstrip("/")
+            if path.endswith("/payments/pricing"):
+                return url
+    return None
 
 
 class StripeCrawler:
@@ -140,6 +152,29 @@ class StripeCrawler:
             sources.append(main_source)
             entries.extend(page_entries)
             sections.extend(page_sections)
+
+        # Stripe's redesigned pricing overview links detailed card fees out to
+        # a separate payments pricing page. Follow that first-party detail page
+        # so the overview can remain a summary without losing fee coverage.
+        payments_detail_url = _payments_pricing_detail_url(page_sections)
+        if payments_detail_url and urlparse(payments_detail_url).path.rstrip("/") == "/payments/pricing":
+            # Stripe may geo-redirect the unlocalized detail URL. Request the
+            # market-localized equivalent instead; it canonicalizes safely.
+            pricing_base = pricing_url[: -len("/pricing")] if pricing_url.endswith("/pricing") else market.url_prefix
+            payments_detail_url = f"{pricing_base}/payments/pricing"
+        if payments_detail_url and payments_detail_url not in {pricing_url, payment_methods_url}:
+            detail_entries, detail_sections, detail_source = await self._crawl_page(
+                payments_detail_url,
+                market,
+                page_kind="pricing",
+                page_name="payments pricing detail page",
+                warning_code="payments_pricing_extraction_failure",
+                warnings=warnings,
+            )
+            if detail_source is not None:
+                sources.append(detail_source)
+                entries.extend(detail_entries)
+                sections.extend(detail_sections)
 
         # Crawl local payment methods page when available.
         if payment_methods_url and payment_methods_url != pricing_url:

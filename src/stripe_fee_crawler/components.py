@@ -27,6 +27,11 @@ def _element_classes(element: Any) -> set[str]:
     return set(cls.split())
 
 
+def _has_class_xpath(class_name: str) -> str:
+    """Return an XPath predicate matching a single exact CSS class token."""
+    return f"contains(concat(' ', normalize-space(@class), ' '), ' {class_name} ')"
+
+
 def _is_feature_group_heading(element: Any) -> bool:
     """Return True for product-group heading buttons that act as section boundaries."""
     return bool(_FEATURE_GROUP_HEADING_CLASSES & _element_classes(element))
@@ -167,6 +172,172 @@ def _method_title_from_card(card: Any) -> str | None:
     return None
 
 
+def _join_fee_phrase(*parts: str) -> str:
+    """Join non-empty fee-text parts into one normalized phrase."""
+    return clean_fee_text(" ".join(part for part in parts if part))
+
+
+def _price_block_parts(block: Any) -> tuple[str, str, str, list[str]]:
+    """Extract caption, amount, suffix, and detail rows from a modern price block."""
+    caption_parts: list[str] = []
+    amount = ""
+    suffix_parts: list[str] = []
+    detail_rows: list[str] = []
+    amount_seen = False
+
+    for child in block:
+        classes = _element_classes(child)
+        text = clean_fee_text(extract_text(child))
+        if not text:
+            continue
+        if "price-block__amount" in classes:
+            amount = text
+            amount_seen = True
+            continue
+        if classes & {"price-block__details", "price-block__ctas", "price-block__disclaimer"}:
+            continue
+        if child.tag == "p" and not amount_seen:
+            caption_parts.append(text)
+        elif child.tag == "span":
+            suffix_parts.append(text)
+
+    details_xpath = f"./div[{_has_class_xpath('price-block__details')}]"
+    for details in block.xpath(details_xpath):
+        for row in details:
+            text = clean_fee_text(extract_text(row))
+            if text:
+                detail_rows.append(text)
+
+    disclaimer_xpath = f"./div[{_has_class_xpath('price-block__disclaimer')}]"
+    for disclaimer in block.xpath(disclaimer_xpath):
+        text = clean_fee_text(extract_text(disclaimer))
+        if text:
+            suffix_parts.append(text)
+
+    return " ".join(caption_parts), amount, " ".join(suffix_parts), detail_rows
+
+
+def _modern_lpm_method_title(card: Any) -> str:
+    """Return the payment-method title from a modern LPM accordion card."""
+    title_xpath = f".//h3[{_has_class_xpath('lpm-feature-display-header__title')}]"
+    nodes = card.xpath(title_xpath)
+    if nodes:
+        return clean_fee_text(extract_text(nodes[0]))
+    return ""
+
+
+def _modern_lpm_family(card: Any) -> str:
+    """Return the nearest preceding payment-method family heading."""
+    nodes = card.xpath("preceding::h2[1]")
+    if nodes:
+        text = clean_fee_text(extract_text(nodes[0]))
+        if text:
+            return text
+    return "Payment methods"
+
+
+def _extract_modern_local_payment_method_cards(tree: Any, base_url: str) -> list[Section]:
+    """Extract method cards from Stripe's current LPM accordion markup."""
+    card_xpath = f"//details[{_has_class_xpath('lpm-feature-display')}]"
+    cards = tree.xpath(card_xpath)
+    sections: list[Section] = []
+    order = 0
+
+    for card in cards:
+        method_title = _modern_lpm_method_title(card)
+        if not method_title:
+            continue
+        family = _modern_lpm_family(card)
+        links = extract_links(card, base_url)
+        prices_xpath = (
+            f".//div[{_has_class_xpath('lpm-feature-display-body__prices')}]//div[{_has_class_xpath('price-block')}]"
+        )
+        for block in card.xpath(prices_xpath):
+            caption, amount, suffix, detail_rows = _price_block_parts(block)
+            if not amount:
+                continue
+            context = _join_fee_phrase(method_title, caption)
+            phrases = [_join_fee_phrase(context, amount, suffix)]
+            phrases.extend(_join_fee_phrase(context, row) for row in detail_rows)
+            for phrase in phrases:
+                if not phrase:
+                    continue
+                section_path = [family, phrase]
+                sections.append(
+                    Section(
+                        section_id=_section_id_from_path(section_path),
+                        heading=phrase,
+                        level=3,
+                        body="",
+                        section_path=section_path,
+                        source_order=order,
+                        links=links,
+                    )
+                )
+                order += 1
+
+    return sections
+
+
+def _pricing_card_title(card: Any) -> str:
+    """Return the product title from a modern pricing-display card."""
+    title_xpath = f".//*[{_has_class_xpath('pricing-display-copy__title')}]"
+    nodes = card.xpath(title_xpath)
+    if nodes:
+        return clean_fee_text(extract_text(nodes[0]))
+    return ""
+
+
+def _extract_modern_pricing_cards(tree: Any, base_url: str) -> list[Section]:
+    """Extract product price rows from Stripe's current pricing-card markup."""
+    card_xpath = f"//div[{_has_class_xpath('pricing-display-card')}]"
+    sections: list[Section] = []
+    order = 0
+
+    for card in tree.xpath(card_xpath):
+        product_title = _pricing_card_title(card)
+        if not product_title:
+            continue
+        links = extract_links(card, base_url)
+        sections.append(
+            Section(
+                section_id=_section_id_from_path([product_title]),
+                heading=product_title,
+                level=2,
+                body="",
+                section_path=[product_title],
+                source_order=order,
+                links=links,
+            )
+        )
+        order += 1
+        block_xpath = f".//div[{_has_class_xpath('price-block')}]"
+        for block in card.xpath(block_xpath):
+            caption, amount, suffix, detail_rows = _price_block_parts(block)
+            if not amount:
+                continue
+            phrases = [_join_fee_phrase(caption, amount, suffix)]
+            phrases.extend(_join_fee_phrase(caption, row) for row in detail_rows)
+            for phrase in phrases:
+                if not phrase:
+                    continue
+                section_path = [product_title, phrase]
+                sections.append(
+                    Section(
+                        section_id=_section_id_from_path(section_path),
+                        heading=phrase,
+                        level=3,
+                        body="",
+                        section_path=section_path,
+                        source_order=order,
+                        links=links,
+                    )
+                )
+                order += 1
+
+    return sections
+
+
 def _extract_local_payment_method_cards(tree: Any, base_url: str) -> list[Section]:
     """Extract method cards from the local payment methods page.
 
@@ -181,6 +352,10 @@ def _extract_local_payment_method_cards(tree: Any, base_url: str) -> list[Sectio
     transactions``) are extracted as separate rows with the same caption context.
     """
     sections: list[Section] = []
+    modern_sections = _extract_modern_local_payment_method_cards(tree, base_url)
+    if modern_sections:
+        return modern_sections
+
     cards = tree.xpath("//*[@data-js-controller='LocalPaymentMethodsPricingCard']")
 
     current_family = "Payment methods"
@@ -358,6 +533,9 @@ def extract_sections(html_text: str, base_url: str, page_kind: str = "pricing") 
 
     if page_kind == "local-payment-methods":
         return _extract_local_payment_method_cards(tree, base_url)
+    modern_sections = _extract_modern_pricing_cards(tree, base_url)
+    if modern_sections:
+        return modern_sections
     return _build_section_tree(tree, base_url)
 
 

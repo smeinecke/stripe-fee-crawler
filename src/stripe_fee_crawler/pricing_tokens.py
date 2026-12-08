@@ -35,6 +35,7 @@ EXACTNESS_MARKERS: dict[str, str] = {
     "no additional fee": "included",
     "no additional charge": "included",
     "at no additional charge": "included",
+    "no fees": "free",
     "no fee": "free",
     "at no cost": "free",
     "no cost": "free",

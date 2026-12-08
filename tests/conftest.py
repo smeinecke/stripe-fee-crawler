@@ -41,6 +41,16 @@ def us_pricing_html(fixtures_dir: Path) -> str:
 
 
 @pytest.fixture
+def modern_lpm_html(fixtures_dir: Path) -> str:
+    return (fixtures_dir / "modern-lpm.html").read_text(encoding="utf-8")
+
+
+@pytest.fixture
+def modern_pricing_html(fixtures_dir: Path) -> str:
+    return (fixtures_dir / "modern-pricing.html").read_text(encoding="utf-8")
+
+
+@pytest.fixture
 def jp_pricing_html(fixtures_dir: Path) -> str:
     return (fixtures_dir / "jp-pricing.html").read_text(encoding="utf-8")
 
