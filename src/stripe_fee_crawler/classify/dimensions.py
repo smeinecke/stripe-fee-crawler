@@ -761,6 +761,9 @@ def _infer_conditions(
 
 def _infer_unit(entry: PricingEntry, product_id: str) -> str | None:
     text = entry.source_text.lower()
+    unit = _first_match(text, _UNIT_KEYWORD_TABLE)
+    if unit:
+        return unit
     is_dedicated = _is_dedicated_dispute_refund_fee(entry)
     if product_id == "disputes" or (
         is_dedicated and ("disputed payment" in text or "lost disputes" in text or "smart dispute" in text)
@@ -768,9 +771,6 @@ def _infer_unit(entry: PricingEntry, product_id: str) -> str | None:
         return "per_dispute"
     if is_dedicated and "failed payment" in text:
         return "per_attempt"
-    unit = _first_match(text, _UNIT_KEYWORD_TABLE)
-    if unit:
-        return unit
     # Default unit for entries with a recognizable payment method or product.
     method = _infer_payment_method(entry)
     if method:

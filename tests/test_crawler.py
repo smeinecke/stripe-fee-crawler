@@ -37,6 +37,31 @@ async def test_crawl_market_with_offline_fixture() -> None:
     assert output.derivation_status in {"complete", "partial"}
 
 
+async def test_crawl_market_follows_payments_pricing_detail() -> None:
+    config = CrawlConfiguration(
+        offline_fixtures={
+            "https://stripe.com/en-us/pricing": "tests/fixtures/modern-pricing.html",
+            "https://stripe.com/en-us/payments/pricing": "tests/fixtures/modern-payments-detail.html",
+            "https://stripe.com/en-us/pricing/local-payment-methods": "tests/fixtures/us-lpm.html",
+        },
+        request_delay=0.0,
+    )
+    market = build_market_from_code("US", status="supported")
+    async with StripeCrawler(config) as crawler:
+        output = await crawler.crawl_market(market)
+    assert not output.transient_failure
+    assert any(s.requested_url == "https://stripe.com/en-us/payments/pricing" for s in output.sources)
+    assert any(
+        e.source_url == "https://stripe.com/en-us/payments/pricing"
+        and e.source_text == "Detail cards 2% for Mastercard and Visa cards issued in India"
+        for e in output.entries
+    )
+    smart_dispute = next(r for r in output.derived_rules if "disputed amount" in (r.source_text or ""))
+    assert any(c.dimension == "dispute_state" and c.value == "won" for c in smart_dispute.conditions)
+    resolution = next(r for r in output.derived_rules if "per Visa resolution" in (r.source_text or ""))
+    assert resolution.unit == "per_resolution"
+
+
 async def test_crawl_all_publishes(tmp_path: Path) -> None:
     config = CrawlConfiguration(
         markets=["DE"],
